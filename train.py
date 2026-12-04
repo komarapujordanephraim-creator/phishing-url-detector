@@ -11,6 +11,7 @@ Run:  python train.py
 Outputs go to ./outputs (metrics.json, confusion_matrix.png, roc_curve.png,
 feature_importance.png, model_comparison.png).
 """
+import hashlib
 import json
 import urllib.request
 from pathlib import Path
@@ -35,6 +36,9 @@ OUT = HERE / "outputs"
 DATA = HERE / "data" / "urldata.csv"
 DATA_URL = ("https://raw.githubusercontent.com/shreyagopal/"
             "Phishing-Website-Detection-by-Machine-Learning-Techniques/master/DataFiles/5.urldata.csv")
+# SHA-256 of the file the published results were produced from. A changed or tampered
+# download is rejected instead of silently training on different data.
+DATA_SHA256 = "1bd6aee21fb89ae1b1db1eaa89cef3b8528290d05b8506b20378ee933691e5d7"
 
 # Label: 1 = phishing, 0 = legitimate.
 # The first eight features are read from the URL text itself. The rest need a live lookup
@@ -50,7 +54,13 @@ def load_data(path=DATA):
     """Download the table once, then read it. Returns a DataFrame."""
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(DATA_URL, path)
+        with urllib.request.urlopen(DATA_URL, timeout=60) as resp:  # nosec B310: fixed https URL
+            body = resp.read()
+        digest = hashlib.sha256(body).hexdigest()
+        if digest != DATA_SHA256:
+            raise RuntimeError(f"Downloaded data does not match the expected checksum ({digest}). "
+                               "The source file changed; review it before training.")
+        path.write_bytes(body)
     return pd.read_csv(path)
 
 
